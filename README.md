@@ -85,13 +85,7 @@ Try your working copy in Claude Code:
 claude --plugin-dir .
 ```
 
-Check the manifests before you push:
-
-```
-node scripts/check-manifests.mjs
-```
-
-It fails if the manifests disagree on name, version, or license, reference a file that does not exist, or describe different MCP servers. CI runs it on every push and pull request, along with the Agent Plugins 1.0.0 schemas, a real install with the Codex CLI, Cursor's validator from [cursor/plugin-template](https://github.com/cursor/plugin-template), and `claude plugin validate`.
+CI checks every push and pull request. Its first step fails if the manifests disagree on name, version, or license, reference a file that does not exist, or describe different MCP servers. It is inline in [validate.yml](.github/workflows/validate.yml) because the Claude plugin directory accepts no script files in the plugin. CI also runs the Agent Plugins 1.0.0 schemas, a real install with the Codex CLI, Cursor's validator from [cursor/plugin-template](https://github.com/cursor/plugin-template), and `claude plugin validate`.
 
 To release, bump `version` in all four manifests together and add an entry to [CHANGELOG.md](CHANGELOG.md).
 
