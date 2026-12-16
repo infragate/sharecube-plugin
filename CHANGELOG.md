@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Claude Code and the Claude desktop app: an artifact card under ShareCube tool calls, a comments pane (`/sharecube`), a row above the prompt for unread comments, and right-click rows to publish a selection or open a link's comments.
+- Claude Code and the Claude desktop app: a link preview under replies that link to an artifact, a comments pane (`/sharecube`), a row above the prompt for unread comments, and right-click rows to publish a selection or open a link's comments.
 
 ## 0.1.0
 

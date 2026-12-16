@@ -43,8 +43,8 @@ The first ShareCube tool call opens a browser window to sign in.
 
 The plugin also draws inside Claude's own interface:
 
-- **Artifact card.** A ShareCube call that makes or changes an artifact gets a card under its row, with its title and visibility, a link to open it, Copy link and Comments.
-- **Comments pane.** `/sharecube`, or Comments on a card, opens the artifact's open threads beside the chat. Reply and Resolve act as you. "Ask Claude to address" puts a request in the prompt box for you to send.
+- **Link preview.** A reply that links to an artifact the session made or opened shows the artifact's title in place of the long address, with a preview card under the text: title, visibility, open threads, Open and Comments.
+- **Comments pane.** `/sharecube`, or Comments on a preview, opens the artifact's open threads beside the chat. Reply and Resolve act as you. "Ask Claude to address" puts a request in the prompt box for you to send.
 - **Unread comments.** While the session is open, the plugin checks the last artifact's comments once a minute and shows a row above the prompt when there are unread ones.
 - **Right-click** (desktop app). Publish a selection or a code block to ShareCube, or open a ShareCube link's comments.
 
