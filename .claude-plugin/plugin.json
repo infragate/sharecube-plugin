@@ -16,5 +16,7 @@
     "artifacts",
     "sharing",
     "mcp"
-  ]
+  ],
+  "types": "./types/index.d.ts",
+  "hooks": "./claude/hooks.json"
 }

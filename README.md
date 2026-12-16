@@ -39,6 +39,17 @@ Your agent writes a report, a plan, or a page. ShareCube turns it into a link yo
 
 The first ShareCube tool call opens a browser window to sign in.
 
+#### In Claude Code and the Claude desktop app
+
+The plugin also draws inside Claude's own interface:
+
+- **Link preview.** A reply that links to an artifact the session made or opened shows the artifact's title in place of the long address, with a preview card under the text: title, visibility, open threads, Open and Comments.
+- **Comments pane.** `/sharecube`, or Comments on a preview, opens the artifact's open threads beside the chat. Reply and Resolve act as you. "Ask Claude to address" puts a request in the prompt box for you to send.
+- **Unread comments.** While the session is open, the plugin checks the last artifact's comments once a minute and shows a row above the prompt when there are unread ones.
+- **Right-click** (desktop app). Publish a selection or a code block to ShareCube, or open a ShareCube link's comments.
+
+This part is a TypeScript module (`claude/ui.tsx`) on Claude Code's function hooks, an early-access API. Other hosts ignore it. If it fails to load, the skill and the MCP tools work as before.
+
 ### Cursor
 
 1. Open **Cursor Settings → Plugins**.
@@ -88,6 +99,13 @@ claude --plugin-dir .
 CI checks every push and pull request. Its first step fails if the manifests disagree on name, version, or license, reference a file that does not exist, or describe different MCP servers. It is inline in [validate.yml](.github/workflows/validate.yml) because the Claude plugin directory accepts no script files in the plugin. CI also runs the Agent Plugins 1.0.0 schemas, a real install with the Codex CLI, Cursor's validator from [cursor/plugin-template](https://github.com/cursor/plugin-template), and `claude plugin validate`.
 
 To release, bump `version` in all four manifests together and add an entry to [CHANGELOG.md](CHANGELOG.md).
+
+To check the Claude UI module, with the Claude Code version CI pins:
+
+```bash
+npx @anthropic-ai/claude-code@2.1.330 plugin validate .
+npx @anthropic-ai/claude-code@2.1.330 plugin test .
+```
 
 ## License
 
