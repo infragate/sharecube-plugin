@@ -9,8 +9,10 @@ import {
   artifactServer,
   commentsOf,
   isCommentTool,
+  linkedArtifactIds,
   publishPrompt,
   threadsOf,
+  titledLinks,
   unreadOf,
 } from './sharecube'
 
@@ -22,7 +24,6 @@ const POLL_MS = 60_000
 const artifacts = atom({ plugin: 'sharecube', key: 'artifacts' } as const, [], {
   shape: 'artifacts-1',
 })
-const calls = atom({ plugin: 'sharecube', key: 'calls' } as const, {}, { shape: 'calls-1' })
 const comments = atom({ plugin: 'sharecube', key: 'comments' } as const, [], {
   shape: 'comments-1',
 })
@@ -31,6 +32,18 @@ const seen = atom({ plugin: 'sharecube', key: 'seen' } as const, [], { shape: 's
 type Dollar = EngineInterface
 
 const ignore = (): void => {}
+
+/** The tile a preview shows where the artifact's thumbnail will go: a page, drawn. */
+const TILE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="88" height="56" viewBox="0 0 88 56">' +
+  '<rect width="88" height="56" rx="6" fill="#6249B5"/>' +
+  '<rect x="26" y="9" width="36" height="38" rx="3" fill="#fff" fill-opacity=".95"/>' +
+  '<rect x="31" y="15" width="18" height="3" rx="1.5" fill="#6249B5"/>' +
+  '<rect x="31" y="22" width="26" height="2" rx="1" fill="#6249B5" fill-opacity=".45"/>' +
+  '<rect x="31" y="27" width="26" height="2" rx="1" fill="#6249B5" fill-opacity=".45"/>' +
+  '<rect x="31" y="32" width="20" height="2" rx="1" fill="#6249B5" fill-opacity=".45"/>' +
+  '<rect x="31" y="39" width="12" height="4" rx="2" fill="#6249B5" fill-opacity=".8"/>' +
+  '</svg>'
 
 /** Reads the last artifact's open threads again; quiet when nothing changed. */
 const refresh = async ($: Dollar): Promise<void> => {
@@ -56,18 +69,12 @@ const refresh = async ($: Dollar): Promise<void> => {
 }
 
 /** Makes `artifact` the one the pane and the band show. */
-const track = async ($: Dollar, artifact: Artifact, toolUseId?: string): Promise<void> => {
+const track = async ($: Dollar, artifact: Artifact): Promise<void> => {
   const previous = (await read($, artifacts)).at(-1)
 
   await update($, artifacts, list =>
     [...list.filter(one => one.id !== artifact.id), artifact].slice(-20),
   )
-
-  if (toolUseId !== undefined) {
-    await update($, calls, map =>
-      Object.fromEntries([...Object.entries(map), [toolUseId, artifact.id]].slice(-200)),
-    )
-  }
 
   if (previous?.id !== artifact.id) {
     await update($, comments, () => [])
@@ -152,7 +159,7 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
 
-    // The card and the pane are extras: nothing here may change the call's answer.
+    // The preview and the pane are extras: nothing here may change the call's answer.
     try {
       const tool = String(e.tool)
       const server = artifactServer(tool)
@@ -161,7 +168,7 @@ export const register: Register = on => {
         const artifact = artifactOf(server, ran.text ?? ran.result)
 
         if (artifact !== undefined) {
-          await track($, artifact, e.tool_use_id)
+          await track($, artifact)
         }
       } else if (isCommentTool(tool)) {
         void refresh($).catch(ignore)
@@ -173,62 +180,74 @@ export const register: Register = on => {
     return ran
   })
 
-  // A card under the row of a ShareCube call that answered with an artifact.
-  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
-    const row = await next(e)
-    const isOurs = artifactServer(e.props.tool) !== undefined
+  // A link preview under a reply that links to an artifact this session knows:
+  // the long address becomes the artifact's title, and a card follows the text.
+  on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
+    const ids = linkedArtifactIds(e.props.text)
 
-    if (!isOurs || e.props.isRunning || e.props.isExpanded === true) {
-      return row
+    if (ids.length === 0) {
+      return next(e)
     }
 
-    const id = (await read($, calls))[e.props.tool_use_id]
-    const artifact = (await read($, artifacts)).find(one => one.id === id)
+    const known = await read($, artifacts)
+    const linked = ids.flatMap(id => known.find(one => one.id === id) ?? [])
 
-    if (artifact === undefined) {
-      return row
+    if (linked.length === 0) {
+      return next(e)
     }
 
-    const { Box, Button, Link, Text } = $.ui.resolve(e)
-    // A mobile app draws a card under the row when the Box holding both has a border.
-    const isMobile = e.surface === 'mobile'
+    const message = await next({
+      ...e,
+      props: { ...e.props, text: titledLinks(e.props.text, linked) },
+    })
+    const table = $.ui.resolve(e)
+    const { Box, Button, Link, Text } = table
+    const current = known.at(-1)
+    const open = threadsOf(await read($, comments)).length
 
     return (
-      <Box flexDirection="column" {...(isMobile ? { borderStyle: 'round' } : {})}>
-        {row}
-        <Box
-          flexDirection="column"
-          paddingX={1}
-          {...(isMobile ? {} : { borderStyle: 'round', borderDimColor: true })}
-        >
-          <Text bold>{artifact.title}</Text>
-          <Text dimColor>
-            ShareCube artifact{artifact.visibility === undefined ? '' : `, ${artifact.visibility}`}
-          </Text>
-          <Box gap={2}>
-            <Link key={`open:${artifact.id}`} href={artifact.consoleUrl} label="Open in ShareCube" />
-            <Button
-              key={`copy:${artifact.id}`}
-              label="Copy link"
-              onPress={async press => {
-                const copied = await $.ui.copy({
-                  text: artifact.shareUrl ?? artifact.consoleUrl,
-                  surface: press.surface,
-                })
+      <Box flexDirection="column" gap={1}>
+        {message}
+        {linked.slice(0, 3).map(artifact => {
+          const threads =
+            artifact.id === current?.id && open > 0
+              ? `${open} open ${open === 1 ? 'thread' : 'threads'}`
+              : undefined
+          const meta = ['ShareCube', artifact.visibility, threads].filter(Boolean).join(' · ')
 
-                $.ui.toast(copied.isCopied ? 'ShareCube link copied.' : 'Could not copy the link.')
-              }}
-            />
-            <Button
-              key={`comments:${artifact.id}`}
-              label="Comments"
-              onPress={async () => {
-                await track($, artifact)
-                await openPane($)
-              }}
-            />
-          </Box>
-        </Box>
+          return (
+            <Box
+              key={`preview:${artifact.id}`}
+              flexDirection="row"
+              alignItems="center"
+              gap={2}
+              paddingX={1}
+              borderStyle="round"
+              borderDimColor
+            >
+              {'Svg' in table && (
+                <table.Svg source={TILE} alt="ShareCube artifact" width={88} height={56} />
+              )}
+              <Box flexDirection="column" flexGrow={1}>
+                <Text weight="semibold">{artifact.title}</Text>
+                <Text dimColor size="caption">
+                  {meta}
+                </Text>
+              </Box>
+              <Button
+                key={`comments:${artifact.id}`}
+                label="Comments"
+                plain
+                dimColor
+                onPress={async () => {
+                  await track($, artifact)
+                  await openPane($)
+                }}
+              />
+              <Link key={`open:${artifact.id}`} href={artifact.consoleUrl} label="Open" />
+            </Box>
+          )
+        })}
       </Box>
     )
   })
@@ -266,38 +285,59 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        <Box flexDirection="column">
-          <Text bold>{current.title}</Text>
-          <Text dimColor>{count}</Text>
-          <Box gap={2}>
-            <Link key="open" href={current.consoleUrl} label="Open in ShareCube" />
-            <Button key="refresh" label="Refresh" onPress={() => refresh($)} />
+        <Box flexDirection="row" alignItems="center" gap={2}>
+          <Box flexDirection="column" flexGrow={1}>
+            <Text weight="semibold" size="heading">
+              {current.title}
+            </Text>
+            <Text dimColor size="caption">
+              {[current.visibility, count].filter(Boolean).join(' · ')}
+            </Text>
           </Box>
+          <Button key="refresh" label="Refresh" plain dimColor onPress={() => refresh($)} />
+          <Link key="open" href={current.consoleUrl} label="Open" />
         </Box>
+        {threads.length === 0 && <Text dimColor>No open comments.</Text>}
         {threads.map(thread => (
-          <Box key={`thread:${thread.id}`} flexDirection="column">
+          <Box
+            key={`thread:${thread.id}`}
+            flexDirection="column"
+            gap={1}
+            paddingX={1}
+            borderStyle="round"
+            borderDimColor
+          >
             {thread.quote !== undefined && (
-              <Text dimColor italic maxLines={2}>
-                On "{thread.quote}"
+              <Text dimColor italic size="caption" maxLines={2}>
+                "{thread.quote}"
               </Text>
             )}
             {thread.comments.map(comment => (
               <Box flexDirection="column">
-                <Text bold>{comment.author}</Text>
+                <Text weight="semibold" size="footnote">
+                  {comment.author}
+                </Text>
                 <Text>{comment.body}</Text>
               </Box>
             ))}
             <Input
               key={`reply:${thread.id}`}
               placeholder="Reply"
-              submitLabel="Reply"
+              submitLabel="Send"
               onSubmit={body => {
                 if (body.trim() !== '') {
                   void act('create_comment', { body, parent_thread_id: thread.id }).catch(ignore)
                 }
               }}
             />
-            <Box gap={2}>
+            <Box flexDirection="row" gap={2} justifyContent="flex-end">
+              <Button
+                key={`resolve:${thread.id}`}
+                label="Resolve"
+                plain
+                dimColor
+                onPress={() => act('resolve_comment', { thread_id: thread.id, resolved: true })}
+              />
               <Button
                 key={`address:${thread.id}`}
                 label="Ask Claude to address"
@@ -305,11 +345,6 @@ export const register: Register = on => {
                 onPress={() =>
                   $.prompt.fill({ text: addressPrompt(current, [thread.id]), mode: 'replace' })
                 }
-              />
-              <Button
-                key={`resolve:${thread.id}`}
-                label="Resolve"
-                onPress={() => act('resolve_comment', { thread_id: thread.id, resolved: true })}
               />
             </Box>
           </Box>
@@ -332,7 +367,7 @@ export const register: Register = on => {
     const threadIds = [...new Set(unread.map(comment => comment.threadId))]
 
     return (
-      <Box gap={2}>
+      <Box flexDirection="row" alignItems="center" gap={2}>
         <Text>
           {unread.length} unread {unread.length === 1 ? 'comment' : 'comments'} on {current.title}
         </Text>
@@ -345,8 +380,8 @@ export const register: Register = on => {
             await markSeen($)
           }}
         />
-        <Button key="view" label="View" onPress={() => openPane($)} />
-        <Button key="dismiss" label="Dismiss" role="dismiss" onPress={() => markSeen($)} />
+        <Button key="view" label="View" plain onPress={() => openPane($)} />
+        <Button key="dismiss" label="Dismiss" plain dimColor role="dismiss" onPress={() => markSeen($)} />
       </Box>
     )
   })

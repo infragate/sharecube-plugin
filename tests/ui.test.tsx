@@ -57,13 +57,8 @@ type On = Parameters<TestBody>[1]
 const engine = (on: On) => {
   const mcp: { tool: string; args: Record<string, unknown> }[] = []
   const filled: string[] = []
-  const toolUseIds: string[] = []
 
-  on('tool.call', (_, e) => {
-    toolUseIds.push(e.tool_use_id)
-
-    return { result: {}, text: JSON.stringify(ARTIFACT) }
-  })
+  on('tool.call', () => ({ result: {}, text: JSON.stringify(ARTIFACT) }))
   on('ui.status', () => ({ value: undefined }))
   on('mcp.call', (_, e) => {
     mcp.push({ tool: e.tool, args: e.args })
@@ -77,32 +72,41 @@ const engine = (on: On) => {
     return { isFilled: true, text: e.text, cursor: e.text.length }
   })
 
-  return { mcp, filled, toolUseIds }
+  return { mcp, filled }
 }
 
-test('a call that made an artifact gets a card, another tool does not', async ($, on) => {
-  const { toolUseIds } = engine(on)
+test('a reply linking to a known artifact gets a preview, its address shown as the title', async ($, on) => {
+  engine(on)
+  // Stands for the engine drawing the reply: what text was it handed?
+  const drawn: string[] = []
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    if (e.component === 'AssistantMessage') {
+      drawn.push(e.props.text)
+    }
+
+    return <Text>engine</Text>
+  })
   await $.tool.call({ tool: 'mcp__sharecube__create_artifact', display_name: 'Launch plan' })
-  const [id = ''] = toolUseIds
 
   for (const surface of [...SURFACES, 'vscode', 'mobile'] as const) {
-    const row = {
-      plugin: 'sharecube',
-      component: 'ToolUse',
-      surface,
-      requestId: id,
-      props: { tool_use_id: id, input: {}, isRunning: false, isErrored: false, isInterrupted: false },
-    } as const
-    const ui = await $.ui.mount({ ...row, props: { ...row.props, tool: 'mcp__sharecube__create_artifact' } })
+    const reply = { plugin: 'sharecube', component: 'AssistantMessage', surface, requestId: 'm1' } as const
+    const ui = await $.ui.mount({
+      ...reply,
+      props: { text: `Published: ${ARTIFACT.console_url}`, isFirstOfReply: true },
+    })
 
-    expect((await ui.find({ type: 'Text', text: /Launch plan/ }))?.text).toBe('Launch plan')
     expect(await ui.find({ key: `comments:${ID}` })).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /^Launch plan$/ }))?.text).toBe('Launch plan')
+    expect(drawn.at(-1)).toBe(`Published: [Launch plan](${ARTIFACT.console_url})`)
     await ui.unmount()
 
-    const other = await $.ui.mount({ ...row, props: { ...row.props, tool: 'Bash' } })
+    const plain = await $.ui.mount({ ...reply, props: { text: 'No links here.', isFirstOfReply: true } })
 
-    expect(await other.find({ key: `comments:${ID}` })).toBeUndefined()
-    await other.unmount()
+    expect(await plain.find({ key: `comments:${ID}` })).toBeUndefined()
+    expect(drawn.at(-1)).toBe('No links here.')
+    await plain.unmount()
   }
 })
 
@@ -139,7 +143,7 @@ test('the pane lists open threads and resolves one as the person', async ($, on)
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...PANE, surface })
 
-    expect((await ui.find({ type: 'Text', text: /open thread/ }))?.text).toBe('1 open thread')
+    expect((await ui.find({ type: 'Text', text: /open thread/ }))?.text).toBe('private · 1 open thread')
     expect(await ui.find({ key: 'resolve:t2' })).toBeUndefined()
     await ui.press({ key: 'resolve:t1' })
     await ui.unmount()

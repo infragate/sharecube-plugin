@@ -26,8 +26,6 @@ declare module 'claude-code' {
     sharecube: {
       /** Oldest first; the last is the one the pane and the band show. */
       artifacts: Shaped<Artifact[]>
-      /** Tool call id to artifact id, for the card under that call's row. */
-      calls: Shaped<Record<string, string>>
       /** The open threads of the last artifact. */
       comments: Shaped<Comment[]>
       /** Comment ids the person has seen or dismissed. */

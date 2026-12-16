@@ -7,6 +7,37 @@ const COMMENT_TOOL = /^mcp__(.+)__(create_comment|resolve_comment|update_comment
 const ARTIFACT_LINK =
   /^https:\/\/(?:app(?:-dev)?\.sharecube\.io|sharecube(?:-dev)?\.infragate\.co)\/(?:projects\/[^/]+\/artifacts|share)\/([0-9a-f-]{36})(?:[/?#]|$)/
 
+const HOSTS = String.raw`(?:app(?:-dev)?\.sharecube\.io|sharecube(?:-dev)?\.infragate\.co)`
+const LINK = String.raw`https://${HOSTS}/(?:projects/[^/\s)]+/artifacts|share)/([0-9a-f-]{36})[^\s)>\]]*`
+const NAMED_BY_ADDRESS = new RegExp(String.raw`\[${LINK}\]\(`, 'g')
+const ADDRESS = new RegExp(String.raw`(\]\(|<|\[)?${LINK}`, 'g')
+
+/** The artifacts a reply's text links to, in the order they first appear. */
+export const linkedArtifactIds = (text: string): string[] => [
+  ...new Set([...text.matchAll(new RegExp(LINK, 'g'))].map(match => match[1] ?? '')),
+]
+
+/**
+ * A reply's text with each known artifact's address shown as its title: a bare
+ * address becomes a link, and a link whose words are the address is renamed.
+ */
+export const titledLinks = (text: string, artifacts: readonly Artifact[]): string => {
+  const titleOf = (id: string): string | undefined =>
+    artifacts.find(one => one.id === id)?.title.replace(/[[\]]/g, '')
+
+  return text
+    .replace(NAMED_BY_ADDRESS, (match, id: string) => {
+      const title = titleOf(id)
+
+      return title === undefined ? match : `[${title}](`
+    })
+    .replace(ADDRESS, (match, prefix: string | undefined, id: string) => {
+      const title = titleOf(id)
+
+      return prefix !== undefined || title === undefined ? match : `[${title}](${match})`
+    })
+}
+
 export const artifactServer = (tool: string): string | undefined =>
   ARTIFACT_TOOL.exec(tool)?.[1]
 
